@@ -13,6 +13,14 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
+// 환경 변수가 빠진 채 빌드되면(예: Netlify에 값을 넣지 않음) '불러오는 중'에서 멈추지 않고 이유를 보여 준다.
+const missingEnv = Object.entries(firebaseConfig).filter(([, v]) => !v).map(([k]) => k);
+if (missingEnv.length) {
+  const box = document.getElementById('card') || document.getElementById('app') || document.body;
+  box.textContent = `Firebase 설정값이 없어요 (${missingEnv.join(', ')}). Netlify → Site configuration → Environment variables에 .env 값을 모두 넣고 다시 배포(Trigger deploy)해 주세요.`;
+  throw new Error('Firebase 환경 변수 없음: ' + missingEnv.join(', '));
+}
+
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
