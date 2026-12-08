@@ -1,0 +1,32 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ① 교사(관리자) UID: firestore.rules 와 똑같이 적으세요.
+    function isAdmin() {
+      return request.auth != null && request.auth.uid in ['Po15FIoHvhVZvgS8iltOxyrr8hQ2'];
+    }
+    // ② 학교 구글 계정만 허용
+    function isSchool() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('.*@wonchon[.]ms[.]kr$');
+    }
+    // 최종 제출한 학생은 파일을 바꿀 수 없다 (Firestore 보고서 상태를 확인).
+    function submitted(uid) {
+      return firestore.exists(/databases/(default)/documents/reports/$(uid))
+        && firestore.get(/databases/(default)/documents/reports/$(uid)).data.status == '제출 완료';
+    }
+
+    // 학생이 올린 스크래치 파일: submissions/{학생 UID}/{파일}
+    match /submissions/{uid}/{file} {
+      allow read: if isAdmin() || (isSchool() && request.auth.uid == uid);
+      allow create: if isSchool()
+        && request.auth.uid == uid
+        && request.resource.size < 10 * 1024 * 1024
+        && file.matches('.*[.]sb3$')
+        && !submitted(uid);
+      allow delete: if isAdmin() || (isSchool() && request.auth.uid == uid && !submitted(uid));
+    }
+  }
+}

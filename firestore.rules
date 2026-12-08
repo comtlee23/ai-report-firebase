@@ -1,0 +1,59 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ① 교사(관리자) UID: .env 의 VITE_ADMIN_UIDS 와 똑같이 적으세요.
+    function isAdmin() {
+      return request.auth != null && request.auth.uid in ['Po15FIoHvhVZvgS8iltOxyrr8hQ2'];
+    }
+    // ② 학교 구글 계정만 허용 (도메인을 바꾸면 여기도 바꾸세요)
+    function isSchool() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches('.*@wonchon[.]ms[.]kr$');
+    }
+
+    // 문항·주제·설정: 로그인한 사람은 읽고, 교사만 고친다. (연동할 스프레드시트 정보 config/sheet 는 교사만 읽는다.)
+    match /config/{id} {
+      allow read: if request.auth != null && (id != 'sheet' || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    // 학생 보고서: 문서 ID = 학생 UID
+    match /reports/{uid} {
+      allow read: if isAdmin() || (isSchool() && request.auth.uid == uid);
+      allow create: if ownerWrite(uid) || adminImport(uid);
+      allow update: if ownerWrite(uid) || adminReopen() || adminImport(uid);
+      allow delete: if isAdmin();
+
+      // 학생 본인이, 최종 제출 전에만, 정해진 칸만 쓸 수 있다.
+      function ownerWrite(uid) {
+        let d = request.resource.data;
+        return isSchool()
+          && request.auth.uid == uid
+          && (resource == null || resource.data.status != '제출 완료')
+          && d.uid == uid
+          && d.email == request.auth.token.email
+          && d.status in ['작성 중', '제출 완료']
+          && d.savedAt == request.time
+          && d.answers is map
+          && d.keys().hasOnly(['uid', 'email', 'displayName', 'hakbun', 'name', 'classNo', 'status',
+                               'answers', 'code', 'files', 'savedAt', 'createdAt', 'submittedAt',
+                               'reopenedAt', 'reopenedBy']);
+      }
+      // 교사는 '다시 작성 허용'(상태를 작성 중으로 되돌리기)만 한다.
+      function adminReopen() {
+        return isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reopenedAt', 'reopenedBy'])
+          && request.resource.data.status == '작성 중';
+      }
+      // 교사는 스프레드시트에서 가져온 응답('sheet-이메일' 문서)만 만들고 고칠 수 있다.
+      function adminImport(uid) {
+        return isAdmin()
+          && uid.matches('sheet-.+')
+          && request.resource.data.source == 'spreadsheet'
+          && request.resource.data.uid == uid;
+      }
+    }
+  }
+}
